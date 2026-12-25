@@ -88,7 +88,7 @@ Translation:
 
 Devotion, direct experience of the Supreme Lord, and detachment from other things — these three occur simultaneously for one who has taken shelter of the Supreme Personality of Godhead, in the same way that pleasure, nourishment and relief from hunger come simultaneously and increasingly, with each bite, for a person engaged in eating.
 
-Devotional service to the lord is so powerful that one who performs at is immediately free from all material desire ***(a second chance***) 
+Note: Devotional service to the lord is so powerful that one who performs at is immediately free from all material desire ***(a second chance***) 
 [Vedabase](https://vedabase.io/en/library/sb/11/2/42/?utm_source=chatgpt.com)
 
 ### BG 7.28

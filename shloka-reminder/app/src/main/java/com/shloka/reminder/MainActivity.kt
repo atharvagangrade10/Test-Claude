@@ -357,7 +357,13 @@ private fun AddScreen(
     existing: List<Shloka>, onBack: () -> Unit, onType: () -> Unit, onSave: (List<Shloka>) -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    val found = remember(text) { ShlokaParser.parse(text).distinctBy { it.key } }
+    // One entry for each paragraph moved to the note, holding the key of its shloka.
+    var moved by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val found = remember(text, moved) {
+        ShlokaParser.parse(text).distinctBy { it.key }.map { parsed ->
+            (1..moved.count { it == parsed.key }).fold(parsed) { it, _ -> it.moveLastParagraphToNote() }
+        }
+    }
     val known = remember(existing) { existing.map { it.key }.toSet() }
     val (old, new) = found.partition { it.key in known }
 
@@ -366,9 +372,9 @@ private fun AddScreen(
             if (new.size > 1) "Save ${new.size} shlokas" else "Save shloka", new.isNotEmpty(),
         ) { onSave(new) }
     }) {
-        Text("Paste one shloka or many. Start each with its reference, like BG 2.12.")
+        Text("Paste one shloka or many. Start each with its reference, like BG 2.12. Write Note: before your own thoughts.")
         OutlinedTextField(
-            text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp),
+            text, { text = it; moved = emptyList() }, Modifier.fillMaxWidth().heightIn(min = 160.dp),
             label = { Text("Shloka text") }, maxLines = 12,
         )
         if (text.isBlank()) TextButton(onType) { Text("Fill in the parts one by one instead") }
@@ -390,8 +396,14 @@ private fun AddScreen(
                     Part("Book", shloka.book.title)
                     Part("Sanskrit", shloka.sanskrit)
                     Part("Transliteration", shloka.transliteration)
-                    Part("Translation", shloka.translation)
-                    if (shloka.note.isNotEmpty()) Part("My note", shloka.note)
+                    Part("Translation", shloka.translation, maxLines = Int.MAX_VALUE)
+                    if ("\n\n" in shloka.translation) TextButton({ moved = moved + shloka.key }) {
+                        Text("Move last paragraph to my note")
+                    }
+                    if (shloka.note.isNotEmpty()) Part("My note", shloka.note, maxLines = Int.MAX_VALUE)
+                    if (shloka.key in moved) TextButton({ moved = moved - shloka.key }) {
+                        Text("Move back to translation")
+                    }
                 }
             }
         }
@@ -399,12 +411,12 @@ private fun AddScreen(
 }
 
 @Composable
-private fun Part(label: String, text: String) = Column {
+private fun Part(label: String, text: String, maxLines: Int = 4) = Column {
     Text(
         label, style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Text(text.ifEmpty { "Not found" }, maxLines = 4, overflow = TextOverflow.Ellipsis)
+    Text(text.ifEmpty { "Not found" }, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

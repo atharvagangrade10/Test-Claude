@@ -2,7 +2,7 @@
 
 An Android app that keeps your shlokas and opens one on the screen, like an alarm, at the times you set.
 
-- **Add by pasting.** Paste one shloka or many. Each starts with its reference (`BG 2.12`, `### SB 1.2.17`). Sanskrit, transliteration, translation and the Vedabase link are recognised. Any paragraph after the translation is kept as your note.
+- **Add by pasting.** Paste one shloka or many. Each starts with its reference (`BG 2.12`, `### SB 1.2.17`). Sanskrit, transliteration, translation and the Vedabase link are recognised. A translation can have any number of paragraphs. Text after `Note:` is kept as your note.
 - **Books.** Shlokas are grouped into Bhagavad Gita, Srimad Bhagavatam, Chaitanya Charitamrita and Other from their reference. Sort by chapter and verse, newest or oldest. "Next in order" reminders follow the same order.
 - **Reminders.** Any number of times, on chosen days, with or without alarm sound. Shlokas come in order, at random, or always the same one.
 - **Pop-up.** Wakes the screen and shows over the lock screen. *Done* closes it, *Again in 10 min* brings the same shloka back.

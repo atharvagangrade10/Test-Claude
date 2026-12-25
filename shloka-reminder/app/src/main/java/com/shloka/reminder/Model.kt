@@ -44,6 +44,16 @@ data class Shloka(
             .replace(Regex("\\p{M}"), "").lowercase()
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
+    /** For a personal note that was pasted without its "Note:" label. */
+    fun moveLastParagraphToNote(): Shloka {
+        val paragraphs = translation.split("\n\n")
+        if (paragraphs.size < 2) return this
+        return copy(
+            translation = paragraphs.dropLast(1).joinToString("\n\n"),
+            note = listOf(paragraphs.last(), note).filter { it.isNotEmpty() }.joinToString("\n\n"),
+        )
+    }
+
     val book: Book get() = Book.of(plainReference)
 
     /** Adi, Madhya and Antya, then chapter and verse as numbers, so 7.7 comes before 7.24. */

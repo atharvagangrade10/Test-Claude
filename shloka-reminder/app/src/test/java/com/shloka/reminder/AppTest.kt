@@ -85,6 +85,24 @@ class AppTest {
         assertEquals(store.data.value, Store.decode(Store.encode(store.data.value)))
     }
 
+    @Test fun movingAForgottenNoteInThePreview() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.onNodeWithText("Add shloka", useUnmergedTree = true).performClick()
+            compose.onNode(hasSetTextAction()).performTextInput("BG 9.34\nTranslation:\nOne.\n\nTwo.\n\nMine.")
+            compose.onNodeWithText("Move last paragraph to my note").performScrollTo().performClick()
+            compose.onNodeWithText("Move back to translation").performScrollTo().performClick()
+            compose.onNodeWithText("My note").assertDoesNotExist()
+            compose.onNodeWithText("Move last paragraph to my note").performScrollTo().performClick()
+            compose.onNodeWithText("Move back to translation").performScrollTo()
+            it.shot("11-move-note")
+            compose.onNodeWithText("Save shloka").performClick()
+            compose.waitForIdle()
+        }
+        val saved = store.data.value.shlokas.last()
+        assertEquals("One.\n\nTwo.", saved.translation)
+        assertEquals("Mine.", saved.note)
+    }
+
     @Test fun filteringByBookAndSorting() {
         store.update { it.copy(shlokas = it.shlokas + Shloka("CC Madhya 22.54", translation = "Faith.")) }
         ActivityScenario.launch(MainActivity::class.java).use {

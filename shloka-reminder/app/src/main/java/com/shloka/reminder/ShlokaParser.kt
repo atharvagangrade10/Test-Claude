@@ -3,8 +3,8 @@ package com.shloka.reminder
 /**
  * Reads one or many shlokas out of pasted text. A shloka starts at a markdown heading or at a
  * line that is only a reference ("BG 14.4"). Labels, code fences and Vedabase links are
- * understood but optional. After "Translation", the first paragraph is the translation and
- * anything further is kept as a personal note.
+ * understood but optional. A translation may have several paragraphs; only text after "Note:"
+ * is a personal note.
  */
 object ShlokaParser {
     private enum class Section { VERSE, TRANSLITERATION, TRANSLATION, NOTE }
@@ -40,7 +40,7 @@ object ShlokaParser {
     private val bareLink = Regex("https?://\\S+")
     private val escape = Regex("\\\\([\\p{Punct}])")
     private val label = Regex(
-        "^(sanskrit|devanagari|verse|transliteration|translation|meaning|notes?)" +
+        "^(sanskrit|devanagari|verse|transliteration|translation|meaning|(?:my )?notes?)" +
             "\\s*(?:\\([^)]*\\))?\\s*(?::\\s*(.*))?$",
         RegexOption.IGNORE_CASE,
     )
@@ -84,7 +84,7 @@ object ShlokaParser {
                 draft.section = when (labelled.groupValues[1].lowercase()) {
                     "transliteration" -> Section.TRANSLITERATION
                     "translation", "meaning" -> Section.TRANSLATION
-                    "note", "notes" -> Section.NOTE
+                    "note", "notes", "my note", "my notes" -> Section.NOTE
                     else -> Section.VERSE
                 }
                 line = labelled.groupValues[2].trim()
@@ -102,9 +102,7 @@ object ShlokaParser {
             Section.VERSE ->
                 if (devanagari.containsMatchIn(line)) sanskrit += line else transliteration += line
             Section.TRANSLITERATION -> transliteration += line
-            Section.TRANSLATION ->
-                if (line.isNotEmpty()) translation += line
-                else if (translation.isNotEmpty()) section = Section.NOTE
+            Section.TRANSLATION -> translation += line
             Section.NOTE -> note += line
         }
     }

@@ -31,11 +31,29 @@ class ShlokaParserTest {
     @Test fun textGluedToTheFenceIsKept() =
         assertTrue(get("BG 7.28").sanskrit.startsWith("येषां त्वन्तगतं"))
 
-    @Test fun personalNoteIsSeparateFromTranslation() {
+    @Test fun unlabelledParagraphsStayInTheTranslationUntilMoved() {
         val shloka = get("SB 11.2.42")
+        assertEquals("", shloka.note)
+        val moved = shloka.moveLastParagraphToNote()
+        assertTrue(moved.translation.endsWith("engaged in eating."))
+        assertTrue(moved.note.startsWith("Devotional service") && moved.note.endsWith("(a second chance)"))
+        assertEquals("a single paragraph never moves", moved, moved.moveLastParagraphToNote())
+    }
+
+    @Test fun starterNoteIsLabelled() {
+        val starter = ShlokaParser.parse(java.io.File("src/main/assets/starter_shlokas.md").readText())
+        assertEquals(listOf("SB 11.2.42"), starter.filter { it.note.isNotEmpty() }.map { it.reference })
+        val shloka = starter.single { it.note.isNotEmpty() }
         assertTrue(shloka.translation.endsWith("engaged in eating."))
-        assertTrue(shloka.note.startsWith("Devotional service") && shloka.note.endsWith("(a second chance)"))
-        assertEquals(1, all.count { it.note.isNotEmpty() })
+        assertTrue(shloka.note.startsWith("Devotional service"))
+    }
+
+    @Test fun longTranslationAndLabelledNote() = listOf("Note: Mine.", "**My note:**\n\nMine.", "Notes\nMine.").forEach {
+        val shloka = ShlokaParser.parse(
+            "BG 1.1\nTranslation:\n\nOne.\n\nTwo.\n\n\nThree.\n\n$it\n\nMore.\n\n[Vedabase](https://vedabase.io/x/)"
+        ).single()
+        assertEquals("One.\n\nTwo.\n\nThree.", shloka.translation)
+        assertEquals("Mine.\n\nMore.", shloka.note)
     }
 
     @Test fun keepsVerseLines() = assertEquals(
