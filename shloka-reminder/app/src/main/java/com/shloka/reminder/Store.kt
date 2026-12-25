@@ -70,6 +70,7 @@ class Store private constructor(context: Context) {
                     .put("ring", it.ring).put("enabled", it.enabled)
             }))
             .putOpt("lastShown", data.lastShownId)
+            .put("sort", data.sort.name)
             .toString()
 
         fun decode(json: String): AppData {
@@ -96,6 +97,7 @@ class Store private constructor(context: Context) {
                     )
                 },
                 lastShownId = root.stringOrNull("lastShown"),
+                sort = root.stringOrNull("sort")?.let(Sort::valueOf) ?: Sort.VERSE,
             )
         }
 

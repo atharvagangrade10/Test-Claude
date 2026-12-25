@@ -6,10 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
@@ -32,8 +36,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +61,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -111,7 +120,7 @@ fun App() {
             )
             name == "reminder" -> ReminderScreen(
                 reminder = data.reminders.find { it.id == id },
-                shlokas = data.shlokas, onBack = home,
+                shlokas = data.ordered, onBack = home,
                 onSave = { new ->
                     store.update { d -> d.copy(reminders = d.reminders.filter { it.id != new.id } + new) }
                     Alarms.schedule(context, new)
@@ -125,6 +134,7 @@ fun App() {
             )
             else -> HomeScreen(
                 data = data, tab = tab, onTab = { tab = it }, open = { screen = it },
+                onSort = { sort -> store.update { it.copy(sort = sort) } },
                 onToggle = { reminder ->
                     store.update { d -> d.copy(reminders = d.reminders.map { if (it.id == reminder.id) reminder else it }) }
                     Alarms.schedule(context, reminder)
@@ -138,11 +148,16 @@ fun App() {
 @Composable
 private fun HomeScreen(
     data: AppData, tab: String, onTab: (String) -> Unit,
-    open: (String) -> Unit, onToggle: (Reminder) -> Unit,
+    open: (String) -> Unit, onSort: (Sort) -> Unit, onToggle: (Reminder) -> Unit,
 ) {
     val onShlokas = tab == "shlokas"
     Scaffold(
-        topBar = { TopAppBar({ Text(if (onShlokas) "My shlokas" else "Reminders") }) },
+        topBar = {
+            TopAppBar(
+                { Text(if (onShlokas) "My shlokas" else "Reminders") },
+                actions = { if (onShlokas) SortMenu(data.sort, onSort) },
+            )
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -163,7 +178,7 @@ private fun HomeScreen(
             )
         },
     ) { padding ->
-        if (onShlokas) ShlokaList(data.shlokas, padding) { open("view:${it.id}") }
+        if (onShlokas) ShlokaList(data.ordered, padding) { open("view:${it.id}") }
         else ReminderList(data, padding, onOpen = { open("reminder:${it.id}") }, onToggle = onToggle)
     }
 }
@@ -175,37 +190,88 @@ fun listPadding(inner: PaddingValues) = PaddingValues(
 )
 
 @Composable
-private fun ShlokaList(shlokas: List<Shloka>, padding: PaddingValues, onOpen: (Shloka) -> Unit) {
+private fun SortMenu(sort: Sort, onSort: (Sort) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = true }) { Text("Sort") }
+    DropdownMenu(open, { open = false }) {
+        Sort.entries.forEach { option ->
+            DropdownMenuItem(
+                text = { Text(option.title) },
+                onClick = { open = false; onSort(option) },
+                leadingIcon = { if (option == sort) Icon(Icons.Default.Check, "Selected") },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShlokaList(all: List<Shloka>, padding: PaddingValues, onOpen: (Shloka) -> Unit) {
+    var chosen by rememberSaveable { mutableStateOf<Book?>(null) }
+    val books = all.groupBy { it.book }
+    // "Other" is only offered while something is in it.
+    val filter = chosen.takeIf { it != Book.OTHER || it in books }
+    val shown = if (filter == null) books else books.filterKeys { it == filter }
+
     LazyColumn(
         Modifier.fillMaxSize(), contentPadding = listPadding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (shlokas.isEmpty()) item { Text("No shlokas yet. Add one to get started.") }
-        items(shlokas, key = { it.id }) { shloka ->
-            Card(
-                { onOpen(shloka) }, Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
+        item(key = "books") {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(filter == null, { chosen = null }, { Text("All") })
+                Book.entries.filter { it != Book.OTHER || it in books }.forEach { book ->
+                    FilterChip(filter == book, { chosen = book }, { Text(book.title) })
+                }
+            }
+        }
+        if (shown.isEmpty()) item(key = "empty") {
+            Text(
+                if (filter == null) "No shlokas yet. Add one to get started."
+                else "No ${filter.title} shlokas yet."
+            )
+        }
+        shown.forEach { (book, shlokas) ->
+            item(key = book.name) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(true) { heading() }) {
+                    Text(book.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     Text(
-                        shloka.reference, style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    val firstLine = shloka.sanskrit.ifEmpty { shloka.transliteration }.lineSequence().first()
-                    if (firstLine.isNotEmpty()) Text(
-                        firstLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = SanskritStyle.copy(
-                            fontSize = MaterialTheme.typography.bodyLarge.fontSize,
-                            lineHeight = MaterialTheme.typography.headlineSmall.lineHeight,
-                        ),
-                    )
-                    if (shloka.translation.isNotEmpty()) Text(
-                        shloka.translation, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyMedium,
+                        "${shlokas.size}", style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
+            items(shlokas, key = { it.id }) { ShlokaCard(it) { onOpen(it) } }
+        }
+    }
+}
+
+@Composable
+private fun ShlokaCard(shloka: Shloka, onClick: () -> Unit) {
+    Card(
+        onClick, Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                shloka.reference, style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            val firstLine = shloka.sanskrit.ifEmpty { shloka.transliteration }.lineSequence().first()
+            if (firstLine.isNotEmpty()) Text(
+                firstLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = SanskritStyle.copy(
+                    fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                    lineHeight = MaterialTheme.typography.headlineSmall.lineHeight,
+                ),
+            )
+            if (shloka.translation.isNotEmpty()) Text(
+                shloka.translation, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -321,6 +387,7 @@ private fun AddScreen(
                         shloka.reference, style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
+                    Part("Book", shloka.book.title)
                     Part("Sanskrit", shloka.sanskrit)
                     Part("Transliteration", shloka.transliteration)
                     Part("Translation", shloka.translation)

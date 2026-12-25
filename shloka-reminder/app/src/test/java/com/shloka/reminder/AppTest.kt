@@ -85,6 +85,28 @@ class AppTest {
         assertEquals(store.data.value, Store.decode(Store.encode(store.data.value)))
     }
 
+    @Test fun filteringByBookAndSorting() {
+        store.update { it.copy(shlokas = it.shlokas + Shloka("CC Madhya 22.54", translation = "Faith.")) }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            it.shot("9-books")
+            compose.onNodeWithText("Chaitanya Charitamrita").performScrollTo().performClick()
+            compose.onNodeWithText("CC Madhya 22.54").assertExists()
+            compose.onNodeWithText("BG 2.12").assertDoesNotExist()
+            compose.onNodeWithText("Sort").performClick()
+            it.shot("10-filtered")
+            compose.onNodeWithText("Newest first").performClick()
+            compose.waitForIdle()
+        }
+        assertEquals(Sort.NEWEST, store.data.value.sort)
+        assertEquals("BG 4.9", store.data.value.ordered.first().reference)
+        assertEquals(Sort.NEWEST, Store.decode(Store.encode(store.data.value)).sort)
+    }
+
+    @Test fun dataSavedByTheFirstVersionStillOpens() {
+        val old = org.json.JSONObject(Store.encode(store.data.value)).apply { remove("sort") }.toString()
+        assertEquals(store.data.value, Store.decode(old))
+    }
+
     @Test fun viewingAndEditing() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("BG 2.12").performClick()
@@ -122,7 +144,7 @@ class AppTest {
         val posted = notifications.activeNotifications.single().notification
         assertNotNull(posted.fullScreenIntent)
         assertTrue(posted.flags and Notification.FLAG_INSISTENT != 0)
-        assertEquals("SB 11.5.32", posted.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("BG 2.12", posted.extras.getString(Notification.EXTRA_TITLE))
         // tomorrow's alarm, plus the one that silences the ringing
         val pending = shadowOf(alarms).scheduledAlarms
         assertEquals(2, pending.size)
@@ -130,11 +152,11 @@ class AppTest {
         fire(pending.indexOfFirst { it.alarmClockInfo == null })
         val quiet = notifications.activeNotifications.single().notification
         assertEquals(0, quiet.flags and Notification.FLAG_INSISTENT)
-        assertEquals("SB 11.5.32", quiet.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("BG 2.12", quiet.extras.getString(Notification.EXTRA_TITLE))
 
         fire(shadowOf(alarms).scheduledAlarms.indexOfFirst { it.alarmClockInfo != null })
         assertEquals(
-            "BG 2.12",
+            "BG 4.9",
             notifications.activeNotifications.single().notification.extras.getString(Notification.EXTRA_TITLE),
         )
     }
