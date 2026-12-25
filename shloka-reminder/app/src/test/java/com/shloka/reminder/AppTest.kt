@@ -77,6 +77,7 @@ class AppTest {
     @Test fun movingAForgottenNoteInThePreview() {
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.onNodeWithText("Add shloka", useUnmergedTree = true).performClick()
+            compose.waitForIdle()
             compose.onNode(hasSetTextAction()).performTextInput("BG 9.34\nTranslation:\nOne.\n\nTwo.\n\nMine.")
             compose.onNodeWithText("Move last paragraph to my note").performScrollTo().performClick()
             compose.onNodeWithText("Move back to translation").performScrollTo().performClick()
@@ -90,6 +91,29 @@ class AppTest {
         val saved = store.data.value.shlokas.last()
         assertEquals("One.\n\nTwo.", saved.translation)
         assertEquals("Mine.", saved.note)
+    }
+
+    @Test fun searching() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val field = compose.onNode(hasSetTextAction())
+            field.performTextInput("pearls thread")
+            compose.onNodeWithText("BG 7.7").assertExists()
+            compose.onNodeWithText("BG 2.12").assertDoesNotExist()
+            it.shot("16-search")
+            // Still there after opening a shloka and coming back
+            compose.onNodeWithText("BG 7.7").performClick()
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.onNodeWithText("pearls thread").assertExists()
+            compose.onNodeWithText("BG 2.12").assertDoesNotExist()
+
+            compose.onNodeWithText("Srimad Bhagavatam").performClick()
+            compose.onNodeWithText("Nothing found in Srimad Bhagavatam.").assertExists()
+            it.shot("17-search-empty")
+            compose.onNodeWithText("Search all books").performClick()
+            compose.onNodeWithText("BG 7.7").assertExists()
+            compose.onNodeWithContentDescription("Clear search").performClick()
+            compose.onNodeWithText("BG 2.12").assertExists()
+        }
     }
 
     @Test fun filteringByBookAndSorting() {

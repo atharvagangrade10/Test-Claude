@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,9 +31,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -58,12 +62,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -93,6 +99,8 @@ fun App() {
     val name = screen.substringBefore(':')
     val id = screen.substringAfter(':', "")
     val home = { screen = "home" }
+    // Keeps the filter, search and scroll position while a shloka is open.
+    val homeState = rememberSaveableStateHolder()
     val shloka = data.shlokas.find { it.id == id }
 
     BackHandler(screen != "home") { screen = if (name == "edit") "view:$id" else "home" }
@@ -103,11 +111,21 @@ fun App() {
                 existing = data.shlokas,
                 onBack = home,
                 onType = { screen = "type" },
-                onSave = { new -> store.update { it.copy(shlokas = it.shlokas + new) }; home() },
+                onSave = { new ->
+                    store.update { it.copy(shlokas = it.shlokas + new) }
+                    // Start the list afresh, so a filter or search can't hide what was just added.
+                    homeState.removeState("home")
+                    home()
+                },
             )
             name == "type" -> EditScreen(
                 shloka = null, onBack = home,
-                onSave = { new -> store.update { it.copy(shlokas = it.shlokas + new) }; home() },
+                onSave = { new ->
+                    store.update { it.copy(shlokas = it.shlokas + new) }
+                    // Start the list afresh, so a filter or search can't hide what was just added.
+                    homeState.removeState("home")
+                    home()
+                },
             )
             name == "view" && shloka != null -> ViewScreen(
                 shloka = shloka, onBack = home,
@@ -138,14 +156,16 @@ fun App() {
                     home()
                 },
             )
-            else -> HomeScreen(
-                data = data, tab = tab, onTab = { tab = it }, open = { screen = it },
-                onSort = { sort -> store.update { it.copy(sort = sort) } },
-                onToggle = { reminder ->
-                    store.update { d -> d.copy(reminders = d.reminders.map { if (it.id == reminder.id) reminder else it }) }
-                    Alarms.schedule(context, reminder)
-                },
-            )
+            else -> homeState.SaveableStateProvider("home") {
+                HomeScreen(
+                    data = data, tab = tab, onTab = { tab = it }, open = { screen = it },
+                    onSort = { sort -> store.update { it.copy(sort = sort) } },
+                    onToggle = { reminder ->
+                        store.update { d -> d.copy(reminders = d.reminders.map { if (it.id == reminder.id) reminder else it }) }
+                        Alarms.schedule(context, reminder)
+                    },
+                )
+            }
         }
     }
 }
@@ -219,43 +239,67 @@ private fun SortMenu(sort: Sort, onSort: (Sort) -> Unit) = Box {
 @Composable
 private fun ShlokaList(all: List<Shloka>, padding: PaddingValues, onOpen: (Shloka) -> Unit) {
     var chosen by rememberSaveable { mutableStateOf<Book?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val search = remember(all) { ShlokaSearch(all) }
+    val found = remember(search, query) { search.find(query) }
     val books = all.groupBy { it.book }
     // "Other" is only offered while something is in it.
     val filter = chosen.takeIf { it != Book.OTHER || it in books }
-    val shown = if (filter == null) books else books.filterKeys { it == filter }
+    val shown = found.filter { filter == null || it.book == filter }.groupBy { it.book }
+    BackHandler(query.isNotEmpty()) { query = "" }
 
-    LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = listPadding(padding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "books") {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(filter == null, { chosen = null }, { Text("All") })
-                Book.entries.filter { it != Book.OTHER || it in books }.forEach { book ->
-                    FilterChip(filter == book, { chosen = book }, { Text(book.title) })
+    Column(Modifier.padding(top = padding.calculateTopPadding())) {
+        OutlinedTextField(
+            query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = { Text("Search shlokas") }, singleLine = true, shape = CircleShape,
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, "Clear search") }
+            },
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+        )
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = listPadding(PaddingValues(bottom = padding.calculateBottomPadding())),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "books") {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(filter == null, { chosen = null }, { Text("All") })
+                    Book.entries.filter { it != Book.OTHER || it in books }.forEach { book ->
+                        FilterChip(filter == book, { chosen = book }, { Text(book.title) })
+                    }
                 }
             }
-        }
-        if (shown.isEmpty()) item(key = "empty") {
-            Text(
-                if (filter == null) "No shlokas yet. Add one to get started."
-                else "No ${filter.title} shlokas yet."
-            )
-        }
-        shown.forEach { (book, shlokas) ->
-            item(key = book.name) {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(true) { heading() }) {
-                    Text(book.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            if (shown.isEmpty()) item(key = "empty") {
+                Column {
                     Text(
-                        "${shlokas.size}", style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        when {
+                            query.isNotBlank() && filter != null -> "Nothing found in ${filter.title}."
+                            query.isNotBlank() -> "Nothing found. Try fewer words, or a reference like BG 2.12."
+                            filter != null -> "No ${filter.title} shlokas yet."
+                            else -> "No shlokas yet. Add one to get started."
+                        }
                     )
+                    if (query.isNotBlank() && filter != null && found.isNotEmpty()) {
+                        TextButton({ chosen = null }) { Text("Search all books") }
+                    }
                 }
             }
-            items(shlokas, key = { it.id }) { ShlokaCard(it) { onOpen(it) } }
+            shown.forEach { (book, shlokas) ->
+                item(key = book.name) {
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).semantics(true) { heading() }) {
+                        Text(book.title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "${shlokas.size}", style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(shlokas, key = { it.id }) { ShlokaCard(it) { onOpen(it) } }
+            }
         }
     }
 }
