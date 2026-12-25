@@ -5,9 +5,16 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import java.time.DayOfWeek
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -16,6 +23,13 @@ class ShlokaApp : Application() {
         super.onCreate()
         Alarms.createChannels(this)
         Alarms.scheduleAll(this)
+        val sync = Sync.get(this)
+        sync.keepInStep()
+        CoroutineScope(Dispatchers.Default).launch {
+            // Wait a little after a change, so a few quick edits become one backup.
+            Store.get(this@ShlokaApp).data.map { it.forBackup() }.distinctUntilChanged().drop(1)
+                .collect { sync.request(delaySeconds = 5) }
+        }
     }
 }
 
@@ -24,11 +38,7 @@ class Store private constructor(context: Context) {
     private val file = AtomicFile(File(context.filesDir, "shlokas.json"))
     private val state = MutableStateFlow(
         if (file.baseFile.exists()) decode(file.readFully().decodeToString())
-        else AppData(
-            shlokas = ShlokaParser.parse(
-                context.assets.open("starter_shlokas.md").bufferedReader().use { it.readText() }
-            )
-        ).also(::write)
+        else AppData(starter(context)).also(::write)
     )
     val data: StateFlow<AppData> = state.asStateFlow()
 
@@ -57,7 +67,12 @@ class Store private constructor(context: Context) {
             instance ?: Store(context.applicationContext).also { instance = it }
         }
 
-        fun encode(data: AppData): String = JSONObject()
+        /** The built-in shlokas of a new install. */
+        fun starter(context: Context): List<Shloka> = ShlokaParser.parse(
+            context.assets.open("starter_shlokas.md").bufferedReader().use { it.readText() }
+        )
+
+        fun encode(data: AppData, indent: Int = 0): String = JSONObject()
             .put("shlokas", JSONArray(data.shlokas.map {
                 JSONObject().put("id", it.id).put("reference", it.reference)
                     .put("sanskrit", it.sanskrit).put("transliteration", it.transliteration)
@@ -71,18 +86,22 @@ class Store private constructor(context: Context) {
             }))
             .putOpt("lastShown", data.lastShownId)
             .put("sort", data.sort.name)
-            .toString()
+            .let { if (indent > 0) it.toString(indent) else it.toString() }
 
         fun decode(json: String): AppData {
             val root = JSONObject(json)
             return AppData(
                 shlokas = root.getJSONArray("shlokas").objects().map {
+                    // Lenient, because the backup file can be edited by hand on GitHub.
+                    val reference = it.getString("reference")
                     Shloka(
-                        id = it.getString("id"), reference = it.getString("reference"),
-                        sanskrit = it.getString("sanskrit"),
-                        transliteration = it.getString("transliteration"),
-                        translation = it.getString("translation"),
-                        note = it.getString("note"), link = it.getString("link"),
+                        id = it.stringOrNull("id")
+                            ?: UUID.nameUUIDFromBytes(reference.encodeToByteArray()).toString(),
+                        reference = reference,
+                        sanskrit = it.optString("sanskrit"),
+                        transliteration = it.optString("transliteration"),
+                        translation = it.optString("translation"),
+                        note = it.optString("note"), link = it.optString("link"),
                     )
                 },
                 reminders = root.getJSONArray("reminders").objects().map {

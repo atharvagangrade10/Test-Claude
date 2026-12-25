@@ -6,8 +6,6 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,12 +15,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -52,16 +50,7 @@ class AppTest {
         shadowOf(alarms).scheduledAlarms.toList().forEach { alarms.cancel(it.operation!!) }
     }
 
-    private fun ActivityScenario<*>.shot(name: String) {
-        compose.waitForIdle()
-        onActivity {
-            val view = it.window.decorView
-            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-            view.draw(Canvas(bitmap))
-            File("build/screenshots").apply { mkdirs() }.resolve("$name.png").outputStream()
-                .use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-        }
-    }
+    @After fun forget() = forgetSingletons()
 
     private fun fire(alarm: Int = 0) {
         val operation = shadowOf(alarms).scheduledAlarms[alarm].operation!!

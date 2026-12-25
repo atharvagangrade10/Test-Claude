@@ -6,7 +6,8 @@ An Android app that keeps your shlokas and opens one on the screen, like an alar
 - **Books.** Shlokas are grouped into Bhagavad Gita, Srimad Bhagavatam, Chaitanya Charitamrita and Other from their reference. Sort by chapter and verse, newest or oldest. "Next in order" reminders follow the same order.
 - **Reminders.** Any number of times, on chosen days, with or without alarm sound. Shlokas come in order, at random, or always the same one.
 - **Pop-up.** Wakes the screen and shows over the lock screen. *Done* closes it, *Again in 10 min* brings the same shloka back.
-- Data stays in one file on the phone. There is no account and no internet permission.
+- **Backup.** Connect a GitHub repository with an access token, or by signing in through your own OAuth app or GitHub App (device flow), and every change is saved there: `shlokas.md` to read, `backup.json` with everything. It works both ways, so shlokas added to either file on GitHub appear in the app. Removing one from `shlokas.md` does not delete it; removing it from `backup.json` does. You can also save to and restore from a file.
+- Data stays on the phone and in your own repository. The internet is used only for that backup.
 
 ## Build
 

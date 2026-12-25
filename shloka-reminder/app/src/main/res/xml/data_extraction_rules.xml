@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The GitHub token never leaves the phone, not even in Android's own backup. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="sharedpref" path="github.xml" /></cloud-backup>
+    <device-transfer><exclude domain="sharedpref" path="github.xml" /></device-transfer>
+</data-extraction-rules>

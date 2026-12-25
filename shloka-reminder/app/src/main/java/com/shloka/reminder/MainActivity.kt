@@ -61,6 +61,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +74,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { ShlokaTheme { App() } }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Sync.get(this).request()
     }
 }
 
@@ -151,10 +157,11 @@ private fun HomeScreen(
     open: (String) -> Unit, onSort: (Sort) -> Unit, onToggle: (Reminder) -> Unit,
 ) {
     val onShlokas = tab == "shlokas"
+    val onBackup = tab == "backup"
     Scaffold(
         topBar = {
             TopAppBar(
-                { Text(if (onShlokas) "My shlokas" else "Reminders") },
+                { Text(if (onShlokas) "My shlokas" else if (onBackup) "Backup" else "Reminders") },
                 actions = { if (onShlokas) SortMenu(data.sort, onSort) },
             )
         },
@@ -165,13 +172,17 @@ private fun HomeScreen(
                     icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Shlokas") },
                 )
                 NavigationBarItem(
-                    !onShlokas, { onTab("reminders") },
+                    tab == "reminders", { onTab("reminders") },
                     icon = { Icon(Icons.Default.Notifications, null) }, label = { Text("Reminders") },
+                )
+                NavigationBarItem(
+                    onBackup, { onTab("backup") },
+                    icon = { Icon(painterResource(R.drawable.ic_cloud), null) }, label = { Text("Backup") },
                 )
             }
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            if (!onBackup) ExtendedFloatingActionButton(
                 text = { Text(if (onShlokas) "Add shloka" else "Add reminder") },
                 icon = { Icon(Icons.Default.Add, null) },
                 onClick = { open(if (onShlokas) "add" else "reminder") },
@@ -179,6 +190,7 @@ private fun HomeScreen(
         },
     ) { padding ->
         if (onShlokas) ShlokaList(data.ordered, padding) { open("view:${it.id}") }
+        else if (onBackup) BackupScreen(padding)
         else ReminderList(data, padding, onOpen = { open("reminder:${it.id}") }, onToggle = onToggle)
     }
 }
