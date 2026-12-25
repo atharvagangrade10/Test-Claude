@@ -1,0 +1,373 @@
+package com.shloka.reminder
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { ShlokaTheme { App() } }
+    }
+}
+
+/** Screens are plain strings ("view:<id>") so they survive rotation. */
+@Composable
+fun App() {
+    val context = LocalContext.current
+    val store = remember { Store.get(context) }
+    val data by store.data.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf("shlokas") }
+    var screen by rememberSaveable { mutableStateOf("home") }
+    val name = screen.substringBefore(':')
+    val id = screen.substringAfter(':', "")
+    val home = { screen = "home" }
+    val shloka = data.shlokas.find { it.id == id }
+
+    BackHandler(screen != "home") { screen = if (name == "edit") "view:$id" else "home" }
+
+    Surface(Modifier.fillMaxSize()) {
+        when {
+            name == "add" -> AddScreen(
+                existing = data.shlokas,
+                onBack = home,
+                onType = { screen = "type" },
+                onSave = { new -> store.update { it.copy(shlokas = it.shlokas + new) }; home() },
+            )
+            name == "type" -> EditScreen(
+                shloka = null, onBack = home,
+                onSave = { new -> store.update { it.copy(shlokas = it.shlokas + new) }; home() },
+            )
+            name == "view" && shloka != null -> ViewScreen(
+                shloka = shloka, onBack = home,
+                onEdit = { screen = "edit:$id" },
+                onDelete = {
+                    home()
+                    store.update { d -> d.copy(shlokas = d.shlokas.filter { it.id != id }) }
+                },
+            )
+            name == "edit" && shloka != null -> EditScreen(
+                shloka = shloka, onBack = { screen = "view:$id" },
+                onSave = { new ->
+                    store.update { d -> d.copy(shlokas = d.shlokas.map { if (it.id == id) new else it }) }
+                    screen = "view:$id"
+                },
+            )
+            name == "reminder" -> ReminderScreen(
+                reminder = data.reminders.find { it.id == id },
+                shlokas = data.shlokas, onBack = home,
+                onSave = { new ->
+                    store.update { d -> d.copy(reminders = d.reminders.filter { it.id != new.id } + new) }
+                    Alarms.schedule(context, new)
+                    home()
+                },
+                onDelete = { old ->
+                    Alarms.cancel(context, old)
+                    store.update { d -> d.copy(reminders = d.reminders.filter { it.id != old.id }) }
+                    home()
+                },
+            )
+            else -> HomeScreen(
+                data = data, tab = tab, onTab = { tab = it }, open = { screen = it },
+                onToggle = { reminder ->
+                    store.update { d -> d.copy(reminders = d.reminders.map { if (it.id == reminder.id) reminder else it }) }
+                    Alarms.schedule(context, reminder)
+                },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeScreen(
+    data: AppData, tab: String, onTab: (String) -> Unit,
+    open: (String) -> Unit, onToggle: (Reminder) -> Unit,
+) {
+    val onShlokas = tab == "shlokas"
+    Scaffold(
+        topBar = { TopAppBar({ Text(if (onShlokas) "My shlokas" else "Reminders") }) },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    onShlokas, { onTab("shlokas") },
+                    icon = { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Shlokas") },
+                )
+                NavigationBarItem(
+                    !onShlokas, { onTab("reminders") },
+                    icon = { Icon(Icons.Default.Notifications, null) }, label = { Text("Reminders") },
+                )
+            }
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                text = { Text(if (onShlokas) "Add shloka" else "Add reminder") },
+                icon = { Icon(Icons.Default.Add, null) },
+                onClick = { open(if (onShlokas) "add" else "reminder") },
+            )
+        },
+    ) { padding ->
+        if (onShlokas) ShlokaList(data.shlokas, padding) { open("view:${it.id}") }
+        else ReminderList(data, padding, onOpen = { open("reminder:${it.id}") }, onToggle = onToggle)
+    }
+}
+
+/** Leaves room under a list for the floating button. */
+fun listPadding(inner: PaddingValues) = PaddingValues(
+    start = 16.dp, end = 16.dp,
+    top = inner.calculateTopPadding() + 8.dp, bottom = inner.calculateBottomPadding() + 96.dp,
+)
+
+@Composable
+private fun ShlokaList(shlokas: List<Shloka>, padding: PaddingValues, onOpen: (Shloka) -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(), contentPadding = listPadding(padding),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (shlokas.isEmpty()) item { Text("No shlokas yet. Add one to get started.") }
+        items(shlokas, key = { it.id }) { shloka ->
+            Card(
+                { onOpen(shloka) }, Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        shloka.reference, style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val firstLine = shloka.sanskrit.ifEmpty { shloka.transliteration }.lineSequence().first()
+                    if (firstLine.isNotEmpty()) Text(
+                        firstLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = SanskritStyle.copy(
+                            fontSize = MaterialTheme.typography.bodyLarge.fontSize,
+                            lineHeight = MaterialTheme.typography.headlineSmall.lineHeight,
+                        ),
+                    )
+                    if (shloka.translation.isNotEmpty()) Text(
+                        shloka.translation, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubScreen(
+    title: String, onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
+    bottom: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                { Text(title) }, actions = { actions() },
+                navigationIcon = {
+                    IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).consumeWindowInsets(padding).imePadding()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp), content = content,
+            )
+            bottom()
+        }
+    }
+}
+
+@Composable
+fun SaveButton(text: String, enabled: Boolean, onClick: () -> Unit) = Button(
+    onClick, Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp), enabled = enabled,
+) { Text(text) }
+
+@Composable
+fun NoteBlock(note: String) = Surface(
+    Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.secondaryContainer,
+) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("My note", style = MaterialTheme.typography.labelLarge)
+        Text(note, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun ViewScreen(shloka: Shloka, onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    var confirming by remember { mutableStateOf(false) }
+    SubScreen(shloka.reference, onBack, actions = {
+        IconButton(onEdit) { Icon(Icons.Default.Edit, "Edit") }
+        IconButton({ confirming = true }) { Icon(Icons.Default.Delete, "Delete") }
+    }) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                if (shloka.sanskrit.isNotEmpty()) Text(shloka.sanskrit, style = SanskritStyle)
+                if (shloka.transliteration.isNotEmpty()) Text(
+                    shloka.transliteration, style = TransliterationStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (shloka.translation.isNotEmpty()) Text(shloka.translation, style = TranslationStyle)
+                if (shloka.note.isNotEmpty()) NoteBlock(shloka.note)
+            }
+        }
+        if (shloka.link.isNotEmpty()) OutlinedButton({
+            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, shloka.link.toUri())) }
+        }) { Text("Open in Vedabase") }
+    }
+    if (confirming) AlertDialog(
+        onDismissRequest = { confirming = false },
+        title = { Text("Delete ${shloka.reference}?") },
+        text = { Text("It will be removed from your collection and your reminders.") },
+        confirmButton = { TextButton(onDelete) { Text("Delete") } },
+        dismissButton = { TextButton({ confirming = false }) { Text("Keep") } },
+    )
+}
+
+@Composable
+private fun AddScreen(
+    existing: List<Shloka>, onBack: () -> Unit, onType: () -> Unit, onSave: (List<Shloka>) -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val found = remember(text) { ShlokaParser.parse(text).distinctBy { it.key } }
+    val known = remember(existing) { existing.map { it.key }.toSet() }
+    val (old, new) = found.partition { it.key in known }
+
+    SubScreen("Add shlokas", onBack, bottom = {
+        SaveButton(
+            if (new.size > 1) "Save ${new.size} shlokas" else "Save shloka", new.isNotEmpty(),
+        ) { onSave(new) }
+    }) {
+        Text("Paste one shloka or many. Start each with its reference, like BG 2.12.")
+        OutlinedTextField(
+            text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 160.dp),
+            label = { Text("Shloka text") }, maxLines = 12,
+        )
+        if (text.isBlank()) TextButton(onType) { Text("Fill in the parts one by one instead") }
+        else if (found.isEmpty()) Text(
+            "No shloka found yet. Put the reference, like BG 2.12, on its own line above the verse.",
+            color = MaterialTheme.colorScheme.error,
+        )
+        if (old.isNotEmpty()) Text(
+            "Already saved, will be skipped: " + old.joinToString { it.reference },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        new.forEach { shloka ->
+            Card(colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        shloka.reference, style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Part("Sanskrit", shloka.sanskrit)
+                    Part("Transliteration", shloka.transliteration)
+                    Part("Translation", shloka.translation)
+                    if (shloka.note.isNotEmpty()) Part("My note", shloka.note)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Part(label: String, text: String) = Column {
+    Text(
+        label, style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(text.ifEmpty { "Not found" }, maxLines = 4, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun EditScreen(shloka: Shloka?, onBack: () -> Unit, onSave: (Shloka) -> Unit) {
+    var reference by rememberSaveable { mutableStateOf(shloka?.reference.orEmpty()) }
+    var sanskrit by rememberSaveable { mutableStateOf(shloka?.sanskrit.orEmpty()) }
+    var transliteration by rememberSaveable { mutableStateOf(shloka?.transliteration.orEmpty()) }
+    var translation by rememberSaveable { mutableStateOf(shloka?.translation.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(shloka?.note.orEmpty()) }
+    var link by rememberSaveable { mutableStateOf(shloka?.link.orEmpty()) }
+    val complete = reference.isNotBlank() &&
+        (sanskrit.isNotBlank() || transliteration.isNotBlank() || translation.isNotBlank())
+
+    SubScreen(if (shloka == null) "New shloka" else "Edit shloka", onBack, bottom = {
+        SaveButton("Save shloka", complete) {
+            onSave(
+                (shloka ?: Shloka("")).copy(
+                    reference = reference.trim(), sanskrit = sanskrit.trim(),
+                    transliteration = transliteration.trim(), translation = translation.trim(),
+                    note = note.trim(), link = link.trim(),
+                )
+            )
+        }
+    }) {
+        val wide = Modifier.fillMaxWidth()
+        OutlinedTextField(reference, { reference = it }, wide, label = { Text("Reference, like BG 2.12") }, singleLine = true)
+        OutlinedTextField(sanskrit, { sanskrit = it }, wide, label = { Text("Sanskrit") }, minLines = 2)
+        OutlinedTextField(transliteration, { transliteration = it }, wide, label = { Text("Transliteration") }, minLines = 2)
+        OutlinedTextField(translation, { translation = it }, wide, label = { Text("Translation") }, minLines = 3)
+        OutlinedTextField(note, { note = it }, wide, label = { Text("My note (optional)") }, minLines = 2)
+        OutlinedTextField(link, { link = it }, wide, label = { Text("Vedabase link (optional)") }, singleLine = true)
+    }
+}

@@ -1,0 +1,7 @@
+<resources>
+    <color name="night">#0B2230</color>
+    <style name="Theme.Shloka" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Shloka.Popup" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+    </style>
+</resources>

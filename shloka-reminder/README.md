@@ -1,0 +1,20 @@
+# Shloka Reminder
+
+An Android app that keeps your shlokas and opens one on the screen, like an alarm, at the times you set.
+
+- **Add by pasting.** Paste one shloka or many. Each starts with its reference (`BG 2.12`, `### SB 1.2.17`). Sanskrit, transliteration, translation and the Vedabase link are recognised. Any paragraph after the translation is kept as your note.
+- **Reminders.** Any number of times, on chosen days, with or without alarm sound. Shlokas come in order, at random, or always the same one.
+- **Pop-up.** Wakes the screen and shows over the lock screen. *Done* closes it, *Again in 10 min* brings the same shloka back.
+- Data stays in one file on the phone. There is no account and no internet permission.
+
+## Build
+
+Needs JDK 17+, the Android SDK (platform 35) and Gradle 8.14.
+
+    gradle :app:testDebugUnitTest :app:assembleRelease
+
+The APK is `app/build/outputs/apk/release/app-release.apk`. Test screenshots go to `app/build/screenshots`.
+
+Builds are signed with `app/personal.keystore` so an update installs over the old version and keeps your data. That key is in the repository, so it is not suitable for publishing on the Play Store.
+
+The shlokas loaded on first launch are in `app/src/main/assets/starter_shlokas.md`.
